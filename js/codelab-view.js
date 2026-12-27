@@ -1,5 +1,5 @@
 // Code lab: find-and-fix the bug, predict the output, and write-it-yourself exercises.
-// The midterm email lists "coding questions" and "identifying and correcting code errors";
+// The exam emails list "coding questions" and "identifying and correcting code errors";
 // this page drills both. Data lives in js/content/codelab.js.
 import { CODE } from './content/codelab.js';
 import { byId } from './modules.js';

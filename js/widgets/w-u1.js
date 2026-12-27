@@ -1,4 +1,4 @@
-// Unit 1 simulators: Introduction to Software Construction & Testing (lecture 1 + lab 1).
+// Unit 1 simulators: Introduction to Software Construction & Testing (lecture 1 + labs 1 and 7).
 import { bench, $, $$, on, seg, setSeg, esc, reduced } from '../viz.js';
 import { sorter } from './sorter.js';
 
@@ -224,4 +224,149 @@ export function u1FuncNonFunc(el) {
       { t: 'Verify the search returns the products that match the keyword.', a: 'Functional', why: 'Feature behaviour per use case.' },
     ],
   });
+}
+
+// ------------------------------------------------------------------ equivalence partitioning + BVA
+export function u1Partition(el) {
+  let min = 18, max = 60, val = 17;
+  el.innerHTML = `${bench('ruler', 'Partitions and boundaries', 'Set a valid range, then test any whole number')}
+  <div class="bench-body">
+    <div class="controls" style="margin-bottom:12px;display:flex;gap:10px;flex-wrap:wrap">
+      ${[['min', 'Min valid', min], ['max', 'Max valid', max], ['val', 'Test value', val]].map(([k, l, v]) =>
+        `<label class="small muted">${l}<br><input type="number" step="1" data-k="${k}" value="${v}" style="width:96px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--sunken);color:var(--ink);font:600 15px var(--mono)"></label>`).join('')}
+    </div>
+    <div data-out></div>
+  </div>`;
+  const out = $(el, '[data-out]');
+  const render = () => {
+    if (![min, max, val].every(Number.isInteger) || max - min < 2) {
+      out.innerHTML = '<div class="explain">Enter whole numbers, with max at least 2 above min.</div>';
+      return;
+    }
+    const cls = val < min ? 0 : val > max ? 2 : 1;
+    const parts = [['Invalid: below', `&lt; ${min}`, Math.floor(min - 10)], ['Valid', `${min} to ${max}`, Math.floor((min + max) / 2)], ['Invalid: above', `&gt; ${max}`, max + 10]];
+    const bva = [[min - 1, 'min-1'], [min, 'min'], [min + 1, 'min+1'], [max - 1, 'max-1'], [max, 'max'], [max + 1, 'max+1']];
+    const hit = bva.find(b => b[0] === val);
+    out.innerHTML = `
+      <div style="display:grid;grid-template-columns:1fr 1.4fr 1fr;gap:6px">${parts.map((p, i) => `<div style="padding:10px 6px;text-align:center;border-radius:10px;border:${i === cls ? '2px solid var(--accent)' : '1px solid var(--line)'};background:${i === cls ? 'var(--accent-soft)' : 'var(--sunken)'}">
+        <div class="small" style="color:${i === 1 ? 'var(--good)' : 'var(--bad)'};font-weight:600">${p[0]}</div><div style="font:600 14px var(--mono)">${p[1]}</div><div class="small muted">EP pick: ${p[2]}</div></div>`).join('')}</div>
+      <div class="small muted" style="margin:12px 0 6px">Boundary values (tap one):</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">${bva.map(([v, l]) => `<button type="button" class="chip ${v === val ? 'accent' : ''}" data-b="${v}" style="border-radius:10px"><span class="num">${v}</span>&nbsp;<span class="muted">${l}</span></button>`).join('')}</div>
+      <div class="explain"><strong>${val}</strong> falls in the <strong>${parts[cls][0].toLowerCase()}</strong> partition, so expect it to be <strong style="color:${cls === 1 ? 'var(--good)' : 'var(--bad)'}">${cls === 1 ? 'accepted' : 'rejected'}</strong>. ${hit ? `It is the boundary value ${hit[1]}.` : 'It is not a boundary value: it behaves like any other value in its partition.'}<br><span class="small muted">EP needs 3 tests here. BVA uses 6.</span></div>`;
+  };
+  on(el, '[data-k]', 'input', (e, i) => {
+    const v = i.value.trim() === '' ? NaN : Number(i.value);
+    if (i.dataset.k === 'min') min = v; else if (i.dataset.k === 'max') max = v; else val = v;
+    render();
+  });
+  on(el, '[data-b]', 'click', (e, b) => { val = +b.dataset.b; $(el, '[data-k="val"]').value = val; render(); });
+  render();
+}
+
+// ------------------------------------------------------------------ decision table
+export function u1DecisionTable(el) {
+  let p = true, s = true;
+  const RULES = [[true, true, 40], [false, true, 20], [true, false, 20], [false, false, 0]];
+  const render = () => {
+    const r = RULES.findIndex(x => x[0] === p && x[1] === s);
+    const cell = (html, i) => `<td style="text-align:center;${i === r ? 'background:var(--accent-soft);font-weight:700' : ''}">${html}</td>`;
+    const tf = v => v ? 'T' : 'F';
+    const action = d => `<tr><td>Discount ${d}%</td>${RULES.map((x, i) => cell(x[2] === d ? 'X' : '', i)).join('')}</tr>`;
+    el.innerHTML = `${bench('table', 'Decision table', 'Flip the conditions and find the rule')}
+    <div class="bench-body">
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+        <button type="button" class="chip ${p ? 'accent' : ''}" data-c="p" aria-pressed="${p}" style="border-radius:10px;padding:9px 12px">Purchase &gt; 1000: <strong>${p ? 'True' : 'False'}</strong></button>
+        <button type="button" class="chip ${s ? 'accent' : ''}" data-c="s" aria-pressed="${s}" style="border-radius:10px;padding:9px 12px">Salary &lt; 4000: <strong>${s ? 'True' : 'False'}</strong></button>
+      </div>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th></th>${RULES.map((x, i) => `<th style="text-align:center;${i === r ? 'color:var(--accent)' : ''}">R${i + 1}</th>`).join('')}</tr></thead><tbody>
+        <tr><td>P &gt; 1000</td>${RULES.map((x, i) => cell(tf(x[0]), i)).join('')}</tr>
+        <tr><td>S &lt; 4000</td>${RULES.map((x, i) => cell(tf(x[1]), i)).join('')}</tr>
+        ${action(0)}${action(20)}${action(40)}
+      </tbody></table></div>
+      <div class="explain"><strong>Rule R${r + 1}: ${RULES[r][2]}% discount.</strong> ${p && s ? '20% for the purchase plus an additional 20% for the salary.' : p ? 'Only the purchase condition holds.' : s ? 'The salary discount applies regardless of the purchase amount.' : 'No condition holds, so no discount.'}<br><span class="small muted">Test case for this rule (extra example): purchase ${p ? 2000 : 500}, salary ${s ? 3000 : 6000}.</span></div>
+    </div>`;
+  };
+  on(el, '[data-c]', 'click', (e, b) => { if (b.dataset.c === 'p') p = !p; else s = !s; render(); });
+  render();
+}
+
+// ------------------------------------------------------------------ severity vs priority
+export function u1Severity(el) {
+  const HH = 'High sev, high prio', HL = 'High sev, low prio', LH = 'Low sev, high prio', LL = 'Low sev, low prio';
+  sorter(el, {
+    id: 'u1-severity', icon: 'warning-octagon', title: 'Severity and priority quadrants', cols: 270,
+    options: [HH, HL, LH, LL],
+    hint: 'Severity: how badly the system is affected (technical). Priority: how urgently to fix it (business).',
+    items: [
+      { t: 'Users cannot complete payments.', a: HH, why: 'Core function broken and the business loses money now.' },
+      { t: 'A rarely used feature crashes under unusual conditions.', a: HL, why: 'A crash is serious, but few users ever meet it.' },
+      { t: 'The company name is misspelled on the homepage before a major launch.', a: LH, why: 'Everything works, but it is very visible and urgent.' },
+      { t: 'A minor alignment issue on a rarely visited page.', a: LL, why: 'Small impact and no urgency.' },
+      { t: 'Nobody can log in since this morning\'s release. (extra example)', a: HH, why: 'The system is unusable for everyone.' },
+      { t: 'Export crashes only when an archived report from years ago is opened. (extra example)', a: HL, why: 'Serious failure, very rare path.' },
+      { t: 'Today\'s sale banner shows last year\'s date. (extra example)', a: LH, why: 'No function breaks, but the business needs it fixed today.' },
+      { t: 'A tooltip in the settings page has an extra space. (extra example)', a: LL, why: 'Cosmetic and hardly seen.' },
+    ],
+  });
+}
+
+// ------------------------------------------------------------------ bug title / bug report
+const BUG_ROUNDS = [
+  { q: 'Which is the better bug title?', o: ['Guest user can add products to cart without logging in.', 'Add to Cart doesn\'t work.', 'URGENT!!! Cart broken again'], why: 'It says what happens, where and when. This is the lab\'s good title.' },
+  { q: 'Which is the better bug title? (extra example)', o: ['Login button does nothing on the sign-in popup when the password is empty', 'Login problem', 'Something is wrong with the site'], why: 'What (button does nothing), where (sign-in popup), when (empty password).' },
+  { q: 'What is missing? Title: "Guest can add to cart". Steps: open site, select product, click Add to Cart. Actual: product is in the cart.', o: ['Expected result', 'Actual result', 'Title'], why: 'Without the expected result the developer cannot tell why this is wrong. Here: the user should be redirected to login.' },
+  { q: 'What is missing? Title, severity, expected and actual results are filled. The developer replies "I cannot reproduce it".', o: ['Steps (and precondition)', 'A politer title', 'The developer\'s name'], why: 'A report must let others reproduce the problem.' },
+  { q: 'Which field proves what the tester saw?', o: ['Evidence (screenshot)', 'Severity', 'Release version'], why: 'Taking a screenshot is the first reporting step in the lab.' },
+];
+export function u1BugTitle(el) {
+  let i = 0, pick = null;
+  const render = () => {
+    const r = BUG_ROUNDS[i];
+    const order = r.o.map((_, k) => (k + i + 1) % r.o.length);
+    el.innerHTML = `${bench('note-pencil', 'Fix the bug report', `${i + 1} of ${BUG_ROUNDS.length}`)}
+    <div class="bench-body">
+      <p style="margin-bottom:10px"><strong>${r.q}</strong></p>
+      <div style="display:grid;gap:8px">${order.map(k => `<button type="button" class="chip" data-o="${k}" style="border-radius:10px;justify-content:flex-start;text-align:left;white-space:normal;padding:10px 12px;${pick !== null && k === 0 ? 'border-color:var(--good);color:var(--good);font-weight:600' : pick === k ? 'border-color:var(--bad);color:var(--bad)' : ''}">${r.o[k]}</button>`).join('')}</div>
+      ${pick === null ? '' : `<div class="explain"><strong>${pick === 0 ? 'Correct.' : 'Not quite.'}</strong> ${r.why}</div>`}
+      <button type="button" class="btn sm" data-next style="margin-top:12px">${i === BUG_ROUNDS.length - 1 ? 'Start again' : 'Next'}<i class="ph ph-caret-right"></i></button>
+    </div>`;
+  };
+  on(el, '[data-o]', 'click', (e, b) => { if (pick === null) { pick = +b.dataset.o; render(); } });
+  on(el, '[data-next]', 'click', () => { i = (i + 1) % BUG_ROUNDS.length; pick = null; render(); });
+  render();
+}
+
+// ------------------------------------------------------------------ build a test case
+const TC_FIELDS = [
+  ['Title', ['Verify successful login with valid credentials', 'Check login', 'Login test 1']],
+  ['Precondition', ['User must have a valid account', 'None, any visitor will do', 'User is already logged in']],
+  ['Test data', ['Username: user, Password: Pass@123', 'Some username and some password', 'No data needed']],
+  ['Test steps', ['1. Open Login Page 2. Enter valid username and password 3. Click Login', '1. Log in', '1. Click Login 2. Open the site']],
+  ['Expected result', ['Dashboard should load successfully', 'It should work', 'Whatever the system does']],
+  ['Postcondition', ['User remains logged in', 'The test passed', 'Browser is installed']],
+];
+export function u1TestCase(el) {
+  let sel = {}, checked = false;
+  const render = () => {
+    const done = Object.keys(sel).length, right = TC_FIELDS.filter((f, i) => sel[i] === 0).length;
+    el.innerHTML = `${bench('list-checks', 'Build TC-001', 'Requirement: valid credentials allow access')}
+    <div class="bench-body">
+      <div style="display:grid;gap:12px">${TC_FIELDS.map(([name, opts], i) => `<div>
+        <div class="small muted" style="margin-bottom:4px"><strong>${name}</strong></div>
+        <div style="display:grid;gap:6px">${[0, 1, 2].map(n => (n + i) % 3).map(k => {
+          const chosen = sel[i] === k;
+          const st = checked && k === 0 ? 'border-color:var(--good);color:var(--good);font-weight:600' : checked && chosen ? 'border-color:var(--bad);color:var(--bad)' : chosen ? 'border-color:var(--accent);font-weight:600' : '';
+          return `<button type="button" class="chip ${chosen && !checked ? 'accent' : ''}" data-f="${i}" data-k="${k}" style="border-radius:10px;justify-content:flex-start;text-align:left;white-space:normal;padding:8px 12px;${st}">${opts[k]}</button>`;
+        }).join('')}</div>
+      </div>`).join('')}</div>
+      <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap">
+        <button type="button" class="btn sm primary" data-a="check">${done === TC_FIELDS.length ? 'Check' : 'Reveal model'}</button>
+        <button type="button" class="btn sm" data-a="reset"><i class="ph ph-arrow-counter-clockwise"></i>Reset</button>
+      </div>
+      ${checked ? `<div class="explain"><strong>${right} of ${TC_FIELDS.length} match the model.</strong> Green is the lab's TC-001. A good case is specific enough that anyone can execute it by reading it. Actual result and status are filled in only during execution.</div>` : ''}
+    </div>`;
+  };
+  on(el, '[data-f]', 'click', (e, b) => { sel[+b.dataset.f] = +b.dataset.k; checked = false; render(); });
+  on(el, '[data-a]', 'click', (e, b) => { if (b.dataset.a === 'check') checked = true; else { sel = {}; checked = false; } render(); });
+  render();
 }

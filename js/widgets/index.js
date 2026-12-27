@@ -3,8 +3,12 @@ import * as w2 from './w-u2.js';
 import * as w3 from './w-u3.js';
 import * as w4 from './w-u4.js';
 import * as w5 from './w-u5.js';
+import * as w6 from './w-u6.js';
+import * as w7 from './w-u7.js';
+import * as w8 from './w-u8.js';
+import * as w9 from './w-u9.js';
 
-export const WIDGETS = { ...w1, ...w2, ...w3, ...w4, ...w5 };
+export const WIDGETS = { ...w1, ...w2, ...w3, ...w4, ...w5, ...w6, ...w7, ...w8, ...w9 };
 
 function mountOne(el, cleanups) {
   if (el.dataset.mounted) return;

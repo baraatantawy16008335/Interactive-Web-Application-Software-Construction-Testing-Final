@@ -64,7 +64,7 @@ button.chip:active { transform: scale(.95); }
 .pager a:hover strong { color: var(--accent); }
 
 /* Course map */
-.course-map .map-node { animation: nodeIn .7s var(--spring) both; animation-delay: calc(.2s + var(--n, 0) * 55ms); transform-box: fill-box; transform-origin: center; }
+.course-map .map-node { animation: nodeIn .7s var(--spring) both; animation-delay: calc(.15s + var(--n, 0) * 28ms); transform-box: fill-box; transform-origin: center; }
 @keyframes nodeIn { from { opacity: 0; transform: translateY(10px) scale(.92); } }
 
 /* Quiz feedback */

@@ -1,5 +1,5 @@
 // Code lab exercises. kind: 'fix' (click the buggy lines), 'trace' (predict output), 'write' (write code from a spec).
-// Singleton and Factory only from the design patterns lecture (per the doctor's email).
+// Final exam edition. Design patterns, above all Singleton and Factory, are the main coding topic (per the doctor's email).
 export const CODE = [
   // ---------------------------------------------------------------- Singleton
   { id: 'fix-singleton-1', m: 'l5', kind: 'fix', lang: 'C#', title: 'Singleton that is not one',
@@ -757,4 +757,850 @@ class ClassifyTest {
 }`,
     why: 'A unit test checks one small unit in isolation: call it with known input and assert the expected output (<code>assertEquals(expected, actual)</code>). These are <strong>functional</strong> tests (they check what the method does, not how fast). Bugs hide at boundaries, so test 17 and 18 (the <code>&gt;=</code> mistake), 0, and the exception path.',
     checklist: ['<code>@Test</code> methods with descriptive names', 'Expected value first in <code>assertEquals</code>, written independently of the code', 'Both sides of the boundary (17 and 18)', 'Error case with <code>assertThrows</code>', 'Each test checks one behaviour'] },
+
+  // ================================================================ FINAL additions
+  // ---------------------------------------------------------------- Singleton (more)
+  { id: 'fix-singleton-setter', m: 'l5', kind: 'fix', lang: 'C#', title: 'The Singleton that leaks',
+    prompt: 'This <code>Session</code> should have exactly one instance, but client code can still swap it or create more (for example <code>class GuestSession : Session { }</code> compiles and can be <code>new</code>ed). Click the two leaking lines.',
+    code: `
+public class Session
+{
+    public static Session Instance { get; set; } = new Session();
+    protected Session() { }
+    public string User = "none";
+}`,
+    bugLines: [3, 4],
+    answer: `
+public sealed class Session
+{
+    public static Session Instance { get; } = new Session();
+    private Session() { }
+    public string User = "none";
+}`,
+    why: `<ul><li><strong>Line 3:</strong> the public <code>set</code> lets any client replace the shared object (or set it to <code>null</code>). The access point must be <strong>read only</strong>.</li><li><strong>Line 4:</strong> a <code>protected</code> constructor is open to subclasses, and a subclass can expose a public one, so more instances appear. Make it <code>private</code> (the lab also marks the class <code>sealed</code>).</li></ul>` },
+
+  { id: 'fix-singleton-dcl', m: 'l5', kind: 'fix', lang: 'C#', title: 'Double-checked locking done wrong',
+    prompt: 'Someone tried double-checked locking. Two threads can still create two pools. Click the line where the <strong>lock</strong> is useless, and the line that creates the object <strong>without checking again</strong>.',
+    code: `
+public sealed class ConnectionPool
+{
+    private static ConnectionPool instance;
+    private static readonly object padlock = new object();
+    private ConnectionPool() { }
+    public static ConnectionPool GetInstance()
+    {
+        if (instance == null)
+        {
+            lock (new object())
+            {
+                instance = new ConnectionPool();
+            }
+        }
+        return instance;
+    }
+}`,
+    bugLines: [10, 12],
+    answer: `
+public sealed class ConnectionPool
+{
+    private static volatile ConnectionPool instance;
+    private static readonly object padlock = new object();
+    private ConnectionPool() { }
+    public static ConnectionPool GetInstance()
+    {
+        if (instance == null)              // 1st check: skip the lock when ready
+        {
+            lock (padlock)                 // one shared lock object
+            {
+                if (instance == null)      // 2nd check: someone may have been first
+                    instance = new ConnectionPool();
+            }
+        }
+        return instance;
+    }
+}`,
+    why: `<ul><li><strong>Line 10:</strong> <code>lock (new object())</code> gives every thread its <em>own</em> lock, so nobody waits for anybody. Lock on the single <code>static readonly</code> object.</li><li><strong>Line 12:</strong> two threads can both pass the outer check. After waiting for the lock, the second one must <strong>check again</strong>, otherwise it creates a second pool.</li></ul><p>(<code>volatile</code> is the customary extra safety for this idiom. Eager <code>static readonly</code> initialisation avoids all of it.)</p>` },
+
+  { id: 'trace-singleton-interface', m: 'l5', kind: 'trace', lang: 'C#', title: 'Singleton vs static class',
+    prompt: '(extra example) What is printed? Then say why a <code>static class Logger</code> could not be used with <code>Run</code>.',
+    code: `
+public interface ILogger { void Log(string m); }
+public sealed class Logger : ILogger
+{
+    private static Logger instance;
+    private int n;
+    private Logger() { Console.WriteLine("created"); }
+    public static Logger Instance => instance ??= new Logger();
+    public void Log(string m) { Console.WriteLine(++n + ": " + m); }
+}
+public static class Program
+{
+    static void Run(ILogger log) { log.Log("run"); }
+    public static void Main()
+    {
+        Console.WriteLine("start");
+        Run(Logger.Instance);
+        Logger.Instance.Log("end");
+    }
+}`,
+    answer: `
+start
+created
+1: run
+2: end`,
+    why: '<code>??=</code> creates the object only on first use, so <code>created</code> appears once, after <code>start</code>. Both calls hit the same object, so <code>n</code> goes 1 then 2. A Singleton is a real <strong>object</strong>: it can implement an interface, be passed as a parameter (and replaced by a fake in tests) and be created lazily. A <code>static class</code> has no instance and cannot implement an interface, so there is nothing to pass to <code>Run(ILogger)</code>.' },
+
+  // ----------------------------------------------------------------- Factory (more)
+  { id: 'fix-factory-virtual', m: 'l5', kind: 'fix', lang: 'C#', title: 'The creator that cannot be overridden',
+    prompt: '<code>new SeaLogistics().PlanDelivery()</code> still delivers <strong>by land</strong>. Assume <code>ITransport</code>, <code>Truck</code> and <code>Ship</code> exist. Click the two lines to fix.',
+    code: `
+public class Logistics
+{
+    public ITransport CreateTransport() { return new Truck(); }
+    public void PlanDelivery() { CreateTransport().Deliver(); }
+}
+public class SeaLogistics : Logistics
+{
+    public new ITransport CreateTransport() { return new Ship(); }
+}`,
+    bugLines: [3, 8],
+    answer: `
+public class Logistics
+{
+    public virtual ITransport CreateTransport() { return new Truck(); }
+    public void PlanDelivery() { CreateTransport().Deliver(); }
+}
+public class SeaLogistics : Logistics
+{
+    public override ITransport CreateTransport() { return new Ship(); }
+}`,
+    why: `<ul><li><strong>Line 3:</strong> the factory method is not <code>virtual</code> (or <code>abstract</code>), so subclasses cannot redefine it.</li><li><strong>Line 8:</strong> <code>new</code> only <em>hides</em> the base method. <code>PlanDelivery()</code> lives in <code>Logistics</code>, so it keeps calling the base version and makes a <code>Truck</code>. It must be <code>override</code>.</li></ul><p>The lab's version goes further: <code>abstract class Logistics</code> with <code>abstract ITransport CreateTransport();</code>, so a creator that forgets to choose a product does not even compile.</p>` },
+
+  { id: 'fix-factory-null', m: 'lab5', kind: 'fix', lang: 'C#', title: 'A factory that returns null',
+    prompt: '(extra example) A typo in the payment type crashes later with <code>NullReferenceException</code>, far from the cause. Click the line responsible.',
+    code: `
+public static class PaymentFactory
+{
+    public static IPayment Create(string type)
+    {
+        switch (type.ToLower())
+        {
+            case "card": return new CardPayment();
+            case "paypal": return new PayPalPayment();
+            default: return null;
+        }
+    }
+}`,
+    bugLines: [9],
+    answer: `
+public static class PaymentFactory
+{
+    public static IPayment Create(string type)
+    {
+        switch (type.ToLower())
+        {
+            case "card": return new CardPayment();
+            case "paypal": return new PayPalPayment();
+            default: throw new ArgumentException("Invalid payment type: " + type);
+        }
+    }
+}`,
+    why: '<code>return null</code> hands the problem to every caller, who must remember to check. <strong>Fail fast</strong>: throw at the point of the mistake, with the bad value in the message. The lab\'s <code>TransportFactory</code> does exactly this with <code>ArgumentException</code>.' },
+
+  { id: 'trace-factory-dialog', m: 'l5', kind: 'trace', lang: 'C#', title: 'Which product does each creator make?',
+    prompt: '(extra example) What is printed?',
+    code: `
+public interface IButton { string Paint(); }
+public class WindowsButton : IButton { public string Paint() => "[ Windows button ]"; }
+public class HtmlButton : IButton { public string Paint() => "<button>"; }
+
+public abstract class Dialog
+{
+    protected abstract IButton CreateButton();
+    protected virtual string Title => "Dialog";
+    public void Render() => Console.WriteLine(Title + ": " + CreateButton().Paint());
+}
+public class WindowsDialog : Dialog
+{
+    protected override IButton CreateButton() => new WindowsButton();
+}
+public class WebDialog : Dialog
+{
+    protected override IButton CreateButton() => new HtmlButton();
+    protected override string Title => "Web page";
+}
+public static class Program
+{
+    public static void Main()
+    {
+        Dialog[] dialogs = { new WebDialog(), new WindowsDialog(), new WebDialog() };
+        foreach (Dialog d in dialogs) d.Render();
+    }
+}`,
+    answer: `
+Web page: <button>
+Dialog: [ Windows button ]
+Web page: <button>`,
+    why: '<code>Render()</code> is written once in the abstract creator. The <strong>runtime type</strong> of each dialog decides which <code>CreateButton()</code> runs, so which concrete product is built. <code>WindowsDialog</code> does not override <code>Title</code>, so it inherits <code>Dialog</code>.' },
+
+  { id: 'write-factory-convert', m: 'lab5', kind: 'write', lang: 'C#', title: 'Simple Factory to Factory Method',
+    prompt: `(extra example) Refactor this Simple Factory into <strong>Factory Method</strong>, then show how a client exports a PDF.
+<pre class="code">public static class ExporterFactory {
+    public static IExporter Create(string type) {
+        if (type == "pdf") return new PdfExporter();
+        if (type == "csv") return new CsvExporter();
+        throw new ArgumentException("Unknown type");
+    }
+}</pre>`,
+    answer: `
+public interface IExporter { void Export(string data); }
+public class PdfExporter : IExporter
+{
+    public void Export(string data) => Console.WriteLine("PDF: " + data);
+}
+public class CsvExporter : IExporter
+{
+    public void Export(string data) => Console.WriteLine("CSV: " + data);
+}
+
+public abstract class ReportCreator
+{
+    public abstract IExporter CreateExporter();          // factory method
+    public void Save(string data) => CreateExporter().Export(data);
+}
+public class PdfReportCreator : ReportCreator
+{
+    public override IExporter CreateExporter() => new PdfExporter();
+}
+public class CsvReportCreator : ReportCreator
+{
+    public override IExporter CreateExporter() => new CsvExporter();
+}
+
+// Client
+ReportCreator creator = new PdfReportCreator();
+creator.Save("Q4 sales");      // PDF: Q4 sales`,
+    why: 'Each branch of the <code>if</code> chain becomes one concrete creator. The conditional disappears, and a new format is added with a new product and a new creator instead of editing the factory (<strong>Open/Closed</strong>). The price is more classes, which is why a Simple Factory is still fine when the types rarely change.',
+    checklist: ['Product interface kept', 'Abstract creator with an abstract factory method returning the interface', 'One concrete creator per old <code>if</code> branch', 'No type string and no conditional left in the creator', 'Client depends on <code>ReportCreator</code>'] },
+
+  { id: 'write-abstract-factory', m: 'lab6', kind: 'write', lang: 'C#', title: 'Abstract Factory for a UI family',
+    prompt: 'A cross-platform app needs a <strong>matching</strong> <code>Button</code> and <code>Checkbox</code> for Windows and for Mac. Write it with <strong>Abstract Factory</strong>, including a client that never names a concrete class.',
+    answer: `
+public interface IButton { void Render(); }
+public interface ICheckbox { void Render(); }
+
+public class WinButton : IButton { public void Render() => Console.WriteLine("Windows button"); }
+public class WinCheckbox : ICheckbox { public void Render() => Console.WriteLine("Windows checkbox"); }
+public class MacButton : IButton { public void Render() => Console.WriteLine("Mac button"); }
+public class MacCheckbox : ICheckbox { public void Render() => Console.WriteLine("Mac checkbox"); }
+
+public interface IUIFactory
+{
+    IButton CreateButton();
+    ICheckbox CreateCheckbox();
+}
+public class WinFactory : IUIFactory
+{
+    public IButton CreateButton() => new WinButton();
+    public ICheckbox CreateCheckbox() => new WinCheckbox();
+}
+public class MacFactory : IUIFactory
+{
+    public IButton CreateButton() => new MacButton();
+    public ICheckbox CreateCheckbox() => new MacCheckbox();
+}
+
+public class Screen
+{
+    private readonly IUIFactory factory;                  // composition
+    public Screen(IUIFactory factory) { this.factory = factory; }
+    public void Draw()
+    {
+        factory.CreateButton().Render();
+        factory.CreateCheckbox().Render();
+    }
+}
+
+// Program decides the family once
+new Screen(new MacFactory()).Draw();`,
+    why: 'Same structure as the lab\'s furniture shop (<code>IFurnitureFactory</code> with <code>CreateChair</code> and <code>CreateSofa</code>). One factory per <strong>family</strong>, one method per <strong>product</strong>, so you can never mix a Mac button with a Windows checkbox. Switching platform means passing another factory.',
+    checklist: ['One interface per product', 'Concrete products for every family', 'Factory interface with one create method per product', 'One concrete factory per family', 'Client receives the factory interface and uses only interfaces'] },
+
+  // ----------------------------------------------------------------- Observer
+  { id: 'fix-observer-iterate', m: 'lab6', kind: 'fix', lang: 'C#', title: 'Unsubscribing while notifying',
+    prompt: 'A <code>TrialSubscriber</code> calls <code>Unsubscribe(this)</code> inside its <code>Update</code>. The next upload throws <code>InvalidOperationException</code> and later subscribers are not notified. Click the line to change.',
+    code: `
+public class YouTubeChannel
+{
+    private List<IObserver> _subscribers = new List<IObserver>();
+    public void Subscribe(IObserver o) { _subscribers.Add(o); }
+    public void Unsubscribe(IObserver o) { _subscribers.Remove(o); }
+    public void Notify(string title)
+    {
+        foreach (IObserver o in _subscribers)
+            o.Update(title);
+    }
+}`,
+    bugLines: [8],
+    answer: `
+public class YouTubeChannel
+{
+    private List<IObserver> _subscribers = new List<IObserver>();
+    public void Subscribe(IObserver o) { _subscribers.Add(o); }
+    public void Unsubscribe(IObserver o) { _subscribers.Remove(o); }
+    public void Notify(string title)
+    {
+        foreach (IObserver o in _subscribers.ToList())   // loop over a copy
+            o.Update(title);
+    }
+}`,
+    why: 'A C# <code>foreach</code> throws if the list is modified during the loop. Iterate over a <strong>snapshot</strong> (<code>ToList()</code>, from <code>System.Linq</code>): observers may then join or leave at runtime (a stated feature of Observer) without breaking the current notification.' },
+
+  { id: 'write-observer-weather', m: 'l5', kind: 'write', lang: 'C#', title: 'Weather station (Observer)',
+    prompt: 'Write the <strong>Observer</strong> pattern for a <code>WeatherStation</code> that notifies a phone display and a web display whenever the temperature changes. Support subscribe and unsubscribe.',
+    answer: `
+using System.Collections.Generic;
+
+public interface IObserver { void Update(int temperature); }
+
+public class PhoneDisplay : IObserver
+{
+    public void Update(int t) => Console.WriteLine("Phone: " + t + " C");
+}
+public class WebDisplay : IObserver
+{
+    public void Update(int t) => Console.WriteLine("Web: " + t + " C");
+}
+
+public class WeatherStation                       // Subject (Publisher)
+{
+    private readonly List<IObserver> observers = new List<IObserver>();
+    public void Subscribe(IObserver o) => observers.Add(o);
+    public void Unsubscribe(IObserver o) => observers.Remove(o);
+
+    public void SetTemperature(int t)             // state change
+    {
+        foreach (IObserver o in observers) o.Update(t);
+    }
+}
+
+// Client
+var station = new WeatherStation();
+var phone = new PhoneDisplay();
+station.Subscribe(phone);
+station.Subscribe(new WebDisplay());
+station.SetTemperature(30);    // Phone: 30 C, Web: 30 C
+station.Unsubscribe(phone);
+station.SetTemperature(25);    // Web: 25 C`,
+    why: 'One-to-many dependency: the subject keeps a list typed by the <strong>interface</strong> and calls <code>Update</code> on each entry. It never knows the concrete displays (loose coupling), and observers can join or leave at runtime.',
+    checklist: ['Observer interface with <code>Update</code>', 'At least two concrete observers', 'Subject holds a list of the interface type', '<code>Subscribe</code> and <code>Unsubscribe</code>', 'State change triggers a loop that notifies everyone'] },
+
+  { id: 'trace-observer-order', m: 'lab6', kind: 'trace', lang: 'C#', title: 'Who gets notified?',
+    prompt: 'The channel stores subscribers in a <code>List</code> and notifies them in list order. <code>Upload(t)</code> first prints <code>Uploaded t</code>. A <code>Subscriber</code> prints <code>Name got t</code>. What is the full output?',
+    code: `
+var channel = new Channel();
+var ali = new Subscriber("Ali");
+var sara = new Subscriber("Sara");
+var omar = new Subscriber("Omar");
+
+channel.Upload("V1");
+channel.Subscribe(sara);
+channel.Subscribe(ali);
+channel.Upload("V2");
+channel.Unsubscribe(sara);
+channel.Subscribe(omar);
+channel.Subscribe(sara);
+channel.Upload("V3");`,
+    answer: `
+Uploaded V1
+Uploaded V2
+Sara got V2
+Ali got V2
+Uploaded V3
+Ali got V3
+Omar got V3
+Sara got V3`,
+    why: 'At V1 nobody is subscribed. Order follows <strong>subscription order</strong>, not the order the objects were created: Sara, then Ali. After Sara leaves and rejoins she is at the <strong>end</strong> of the list, behind Omar. Observers never receive videos uploaded before they subscribed.' },
+
+  // ----------------------------------------------------------------- Strategy
+  { id: 'write-strategy-payment', m: 'l5', kind: 'write', lang: 'C#', title: 'Payment strategies',
+    prompt: 'A checkout must support card and cash payment, chosen <strong>at runtime</strong>, without <code>if</code> chains inside the checkout. Write it with <strong>Strategy</strong>.',
+    answer: `
+public interface IPaymentStrategy { void Pay(int amount); }
+
+public class CardPayment : IPaymentStrategy
+{
+    public void Pay(int amount) => Console.WriteLine("Card: " + amount);
+}
+public class CashPayment : IPaymentStrategy
+{
+    public void Pay(int amount) => Console.WriteLine("Cash: " + amount);
+}
+
+public class Checkout                              // Context
+{
+    private IPaymentStrategy strategy;
+    public Checkout(IPaymentStrategy strategy) { this.strategy = strategy; }
+    public void SetStrategy(IPaymentStrategy s) { strategy = s; }
+    public void Complete(int total) => strategy.Pay(total);
+}
+
+// Client
+var checkout = new Checkout(new CardPayment());
+checkout.Complete(200);                  // Card: 200
+checkout.SetStrategy(new CashPayment());
+checkout.Complete(50);                   // Cash: 50`,
+    why: 'Strategy <strong>defines a family of algorithms, encapsulates each one, and makes them interchangeable</strong>. The context only knows the interface, so a new payment method is a new class and <code>Checkout</code> is not edited.',
+    checklist: ['Strategy interface', 'One class per algorithm', 'Context holds the interface (injected or set)', 'Context delegates, with no type checks', 'Client can swap the strategy at runtime'] },
+
+  { id: 'fix-strategy-hardcoded', m: 'l5', kind: 'fix', lang: 'C#', title: 'Strategy in name only',
+    prompt: '<code>new Sorter(new QuickSort())</code> still bubble sorts. <code>ISortStrategy</code>, <code>BubbleSort</code> and <code>QuickSort</code> exist. Click the two lines that hard-code the algorithm.',
+    code: `
+public class Sorter
+{
+    private ISortStrategy strategy;
+    public Sorter(ISortStrategy strategy) { this.strategy = new BubbleSort(); }
+    public void Sort(int[] data)
+    {
+        new BubbleSort().Sort(data);
+    }
+}`,
+    bugLines: [4, 7],
+    answer: `
+public class Sorter
+{
+    private ISortStrategy strategy;
+    public Sorter(ISortStrategy strategy) { this.strategy = strategy; }
+    public void Sort(int[] data)
+    {
+        strategy.Sort(data);
+    }
+}`,
+    why: `<ul><li><strong>Line 4:</strong> the injected strategy is ignored and a concrete class is created instead.</li><li><strong>Line 7:</strong> the context calls a concrete algorithm directly. It must <strong>delegate</strong> to the stored interface so the algorithm can vary independently of the client.</li></ul>` },
+
+  // ----------------------------------------------------------------- Adapter
+  { id: 'write-adapter-xml', m: 'lab6', kind: 'write', lang: 'C#', title: 'XML app, JSON library',
+    prompt: 'Your stock app calls <code>IAnalytics.Analyze(string xml)</code>. The third-party <code>JsonAnalytics</code> class only has <code>AnalyzeJson(string json)</code> and cannot be edited. Write the <strong>Adapter</strong> (assume <code>XmlToJson.Convert(xml)</code> exists).',
+    answer: `
+public interface IAnalytics                    // Target: what the client expects
+{
+    void Analyze(string xml);
+}
+
+public class AnalyticsAdapter : IAnalytics     // Adapter
+{
+    private readonly JsonAnalytics library;    // Adaptee, held by reference
+    public AnalyticsAdapter(JsonAnalytics library) { this.library = library; }
+
+    public void Analyze(string xml)
+    {
+        string json = XmlToJson.Convert(xml);  // translate
+        library.AnalyzeJson(json);             // delegate
+    }
+}
+
+// Client
+IAnalytics analytics = new AnalyticsAdapter(new JsonAnalytics());
+analytics.Analyze("<stock>GIU</stock>");`,
+    why: 'The lab\'s recipe: implement the <strong>target interface</strong>, keep a <strong>reference to the adaptee</strong>, translate the data, then delegate the real work. Neither the client nor the library changes.',
+    checklist: ['Adapter implements the target interface', 'Holds a reference to the adaptee', 'Converts XML to JSON', 'Delegates to <code>AnalyzeJson</code>', 'Library and client logic are not modified'] },
+
+  { id: 'fix-adapter-side', m: 'lab6', kind: 'fix', lang: 'C#', title: 'Adapter on the wrong side',
+    prompt: '(extra example) The client only accepts an <code>IPaymentProcessor</code> and pays in pounds. The old gateway wants piasters (1 pound = 100 piasters). Click the two wrong lines.',
+    code: `
+public interface IPaymentProcessor { void Pay(decimal pounds); }
+public class LegacyGateway
+{
+    public void Send(int piasters) => Console.WriteLine("Sent " + piasters + " piasters");
+}
+public class GatewayAdapter : LegacyGateway
+{
+    public void Pay(decimal pounds) => Send((int)pounds);
+}`,
+    bugLines: [6, 8],
+    answer: `
+public interface IPaymentProcessor { void Pay(decimal pounds); }
+public class LegacyGateway
+{
+    public void Send(int piasters) => Console.WriteLine("Sent " + piasters + " piasters");
+}
+public class GatewayAdapter : IPaymentProcessor
+{
+    private readonly LegacyGateway gateway = new LegacyGateway();
+    public void Pay(decimal pounds) => gateway.Send((int)(pounds * 100));
+}`,
+    why: `<ul><li><strong>Line 6:</strong> the adapter inherits the <em>adaptee</em> and never implements the <em>target</em>, so it cannot be passed where an <code>IPaymentProcessor</code> is expected. Implement the target and hold the gateway as a field.</li><li><strong>Line 8:</strong> nothing is translated: pounds are sent as if they were piasters. Converting the data is the adapter's job.</li></ul>` },
+
+  // ----------------------------------------------------------------- Decorator / Command / Builder
+  { id: 'trace-decorator-coffee', m: 'l5', kind: 'trace', lang: 'C#', title: 'Wrapped coffee',
+    prompt: '(extra example) What is printed?',
+    code: `
+public interface ICoffee { int Cost(); string Describe(); }
+public class Espresso : ICoffee
+{
+    public int Cost() => 30;
+    public string Describe() => "Espresso";
+}
+public class Milk : ICoffee
+{
+    private readonly ICoffee inner;
+    public Milk(ICoffee inner) { this.inner = inner; }
+    public int Cost() => inner.Cost() + 10;
+    public string Describe() => inner.Describe() + " + Milk";
+}
+public class DoubleCup : ICoffee
+{
+    private readonly ICoffee inner;
+    public DoubleCup(ICoffee inner) { this.inner = inner; }
+    public int Cost() => inner.Cost() * 2;
+    public string Describe() => "Double(" + inner.Describe() + ")";
+}
+public static class Program
+{
+    public static void Main()
+    {
+        ICoffee a = new DoubleCup(new Milk(new Espresso()));
+        ICoffee b = new Milk(new DoubleCup(new Espresso()));
+        Console.WriteLine(a.Describe() + " = " + a.Cost());
+        Console.WriteLine(b.Describe() + " = " + b.Cost());
+    }
+}`,
+    answer: `
+Double(Espresso + Milk) = 80
+Double(Espresso) + Milk = 70`,
+    why: 'Each decorator <strong>wraps</strong> another <code>ICoffee</code>, asks it first, then adds its own behaviour. The wrapping order matters: (30 + 10) x 2 = 80, but 30 x 2 + 10 = 70.' },
+
+  { id: 'write-command-remote', m: 'l5', kind: 'write', lang: 'C#', title: 'Remote control with undo',
+    prompt: 'Using <strong>Command</strong>, write a remote control that can turn a <code>Light</code> on and off and <strong>undo</strong> the last presses, one at a time.',
+    answer: `
+using System.Collections.Generic;
+
+public class Light                               // Receiver
+{
+    public void On() => Console.WriteLine("Light on");
+    public void Off() => Console.WriteLine("Light off");
+}
+
+public interface ICommand { void Execute(); void Undo(); }
+
+public class LightOnCommand : ICommand
+{
+    private readonly Light light;
+    public LightOnCommand(Light light) { this.light = light; }
+    public void Execute() => light.On();
+    public void Undo() => light.Off();
+}
+public class LightOffCommand : ICommand
+{
+    private readonly Light light;
+    public LightOffCommand(Light light) { this.light = light; }
+    public void Execute() => light.Off();
+    public void Undo() => light.On();
+}
+
+public class RemoteControl                       // Invoker
+{
+    private readonly Stack<ICommand> history = new Stack<ICommand>();
+    public void Press(ICommand command)
+    {
+        command.Execute();
+        history.Push(command);
+    }
+    public void Undo()
+    {
+        if (history.Count > 0) history.Pop().Undo();
+    }
+}
+
+// Client
+var light = new Light();
+var remote = new RemoteControl();
+remote.Press(new LightOnCommand(light));   // Light on
+remote.Press(new LightOffCommand(light));  // Light off
+remote.Undo();                             // Light on
+remote.Undo();                             // Light off`,
+    why: 'Command <strong>encapsulates a request as an object</strong>. The remote only knows <code>ICommand</code>, and because requests are objects they can be stored in a stack and reversed.',
+    checklist: ['Command interface with <code>Execute</code> and <code>Undo</code>', 'Receiver does the real work', 'Concrete commands wrap the receiver', 'Invoker does not know the receiver', 'History stack, safe when empty'] },
+
+  { id: 'fix-builder', m: 'l5', kind: 'fix', lang: 'C#', title: 'A broken Builder',
+    prompt: '(extra example) <code>new PizzaBuilder().Size("L").Topping("olives").Cheese().Build()</code> should compile and return a large pizza with olives and cheese. Click the three wrong lines.',
+    code: `
+public class PizzaBuilder
+{
+    private readonly Pizza pizza = new Pizza();
+    public PizzaBuilder Size(string s) { pizza.Size = s; return this; }
+    public void Topping(string t) { pizza.Toppings.Add(t); }
+    public PizzaBuilder Cheese() { pizza.Cheese = true; return new PizzaBuilder(); }
+    public Pizza Build() => new Pizza();
+}`,
+    bugLines: [5, 6, 7],
+    answer: `
+public class PizzaBuilder
+{
+    private readonly Pizza pizza = new Pizza();
+    public PizzaBuilder Size(string s) { pizza.Size = s; return this; }
+    public PizzaBuilder Topping(string t) { pizza.Toppings.Add(t); return this; }
+    public PizzaBuilder Cheese() { pizza.Cheese = true; return this; }
+    public Pizza Build() => pizza;
+}`,
+    why: `<ul><li><strong>Line 5:</strong> returns <code>void</code>, so the chain cannot continue (compile error). Every step returns <code>this</code>.</li><li><strong>Line 6:</strong> returns a <em>new, empty</em> builder, so everything set so far is lost.</li><li><strong>Line 7:</strong> <code>Build()</code> returns a blank <code>Pizza</code> instead of the one that was configured.</li></ul>` },
+
+  // ----------------------------------------------------------------- Layered design (L6)
+  { id: 'fix-layers-ui-db', m: 'l6', kind: 'fix', lang: 'C#', title: 'The page that queries the database',
+    prompt: 'This <strong>presentation layer</strong> class does work that belongs to lower layers. Click the two lines, then see the three-layer version.',
+    code: `
+public class ProductPage          // presentation layer
+{
+    private readonly ProductService service = new ProductService();
+    public void Show(int id)
+    {
+        var p = Database.Query("SELECT * FROM Products WHERE Id = " + id);
+        decimal total = p.Price * 1.14m;   // add 14% VAT
+        Console.WriteLine(p.Name + ": " + total);
+    }
+}`,
+    bugLines: [6, 7],
+    answer: `
+public class ProductRepository     // data access layer
+{
+    public Product FindById(int id) =>
+        Database.Query("SELECT * FROM Products WHERE Id = @id", id);
+}
+public class ProductService        // business layer
+{
+    private readonly ProductRepository repo = new ProductRepository();
+    public (string Name, decimal Total) GetPriced(int id)
+    {
+        Product p = repo.FindById(id);
+        return (p.Name, p.Price * 1.14m);
+    }
+}
+public class ProductPage           // presentation layer
+{
+    private readonly ProductService service = new ProductService();
+    public void Show(int id)
+    {
+        var item = service.GetPriced(id);
+        Console.WriteLine(item.Name + ": " + item.Total);
+    }
+}`,
+    why: `<ul><li><strong>Line 6:</strong> SQL in the UI. Only the <strong>data access</strong> layer should talk to the database (the parameter also removes the string concatenation).</li><li><strong>Line 7:</strong> VAT is a <strong>business</strong> rule. In the UI it would be copied into every screen.</li></ul><p>Each layer calls only the one below: Presentation, Business, Data Access.</p>` },
+
+  // ----------------------------------------------------------------- Design by Contract (L7)
+  { id: 'write-dbc-account', m: 'l7', kind: 'write', lang: 'C#', title: 'BankAccount with a contract',
+    prompt: 'Write a <code>BankAccount</code> with <code>Deposit</code> and <code>Withdraw</code>. Check the <strong>preconditions</strong>, the <strong>postconditions</strong> and the <strong>class invariant</strong> (balance is never negative).',
+    answer: `
+using System.Diagnostics;
+
+public class BankAccount
+{
+    public decimal Balance { get; private set; }
+
+    public BankAccount(decimal initial)
+    {
+        if (initial < 0) throw new ArgumentException("initial must be >= 0");
+        Balance = initial;
+        CheckInvariant();
+    }
+
+    public void Deposit(decimal amount)
+    {
+        CheckInvariant();
+        if (amount <= 0) throw new ArgumentException("amount must be positive");       // pre
+        decimal before = Balance;
+        Balance += amount;
+        Debug.Assert(Balance == before + amount);                                      // post
+        CheckInvariant();
+    }
+
+    public void Withdraw(decimal amount)
+    {
+        CheckInvariant();
+        if (amount <= 0) throw new ArgumentException("amount must be positive");       // pre
+        if (amount > Balance) throw new InvalidOperationException("insufficient funds"); // pre
+        decimal before = Balance;
+        Balance -= amount;
+        Debug.Assert(Balance == before - amount);                                      // post
+        CheckInvariant();
+    }
+
+    private void CheckInvariant() => Debug.Assert(Balance >= 0);
+}`,
+    why: '<strong>Preconditions</strong> are checked on entry and raise an error: the caller broke the contract. <strong>Postconditions</strong> are checked at the end: a failure means the method has a bug. The <strong>class invariant</strong> must hold after construction and before and after every public method. A private setter stops outsiders from breaking it.',
+    checklist: ['Preconditions first: positive amount, enough funds', 'Old balance saved so the postcondition can compare', 'Invariant <code>Balance &gt;= 0</code> checked in constructor and public methods', 'Balance cannot be set from outside', 'Says whose fault each violation is (caller or implementer)'] },
+
+  { id: 'fix-dbc-precondition', m: 'l7', kind: 'fix', lang: 'C#', title: 'The missing precondition',
+    prompt: 'Calling <code>Withdraw(500)</code> on a balance of 100 changes the object first and only then fails an assertion. A precondition is missing. Click the line <strong>before which</strong> it has to be checked.',
+    code: `
+public void Withdraw(decimal amount)
+{
+    if (amount <= 0) throw new ArgumentException("amount must be positive");
+    decimal before = Balance;
+    Balance -= amount;
+    Debug.Assert(Balance == before - amount);   // postcondition
+    Debug.Assert(Balance >= 0);                 // invariant
+}`,
+    bugLines: [5],
+    answer: `
+public void Withdraw(decimal amount)
+{
+    if (amount <= 0) throw new ArgumentException("amount must be positive");
+    if (amount > Balance) throw new InvalidOperationException("insufficient funds");
+    decimal before = Balance;
+    Balance -= amount;
+    Debug.Assert(Balance == before - amount);   // postcondition
+    Debug.Assert(Balance >= 0);                 // invariant
+}`,
+    why: 'Line 5 mutates the state without knowing that <code>amount &lt;= Balance</code>. That is a <strong>precondition</strong>: the caller must satisfy it, and it has to be checked before anything changes. The invariant assertion at the end only reports the damage after it happened.' },
+
+  // ----------------------------------------------------------------- Jest & Supertest (Lab 8)
+  { id: 'fix-jest-toequal', m: 'lab8', kind: 'fix', lang: 'JavaScript (Jest)', title: 'toBe on objects and arrays',
+    prompt: '<code>getUser()</code> returns <code>{ id: 1, name: "Menna" }</code> and <code>getIds()</code> returns <code>[1, 2]</code>. Both are correct, yet two tests fail. Click the failing assertions.',
+    code: `
+test("returns the user", () => {
+  expect(getUser()).toBe({ id: 1, name: "Menna" });
+});
+test("returns the ids", () => {
+  expect(getIds()).toBe([1, 2]);
+});
+test("counts the ids", () => {
+  expect(getIds().length).toBe(2);
+});`,
+    bugLines: [2, 5],
+    answer: `
+test("returns the user", () => {
+  expect(getUser()).toEqual({ id: 1, name: "Menna" });
+});
+test("returns the ids", () => {
+  expect(getIds()).toEqual([1, 2]);
+});
+test("counts the ids", () => {
+  expect(getIds().length).toBe(2);
+});`,
+    why: '<code>toBe</code> uses <code>Object.is</code>: two different objects with the same content are not the same reference. <code>toEqual</code> does <strong>deep equality</strong> for objects and arrays. Line 8 is fine because <code>length</code> is a number.' },
+
+  { id: 'fix-jest-await', m: 'lab8', kind: 'fix', lang: 'JavaScript (Jest)', title: 'Supertest without await',
+    prompt: '<code>GET /users</code> returns two users. The first test passes even when the status is wrong, and the second fails although the API works. Click the two lines.',
+    code: `
+it("responds with 200", () => {
+  request(app).get("/users").expect(200);
+});
+it("returns two users", async () => {
+  const response = request(app).get("/users");
+  expect(response.body).toHaveLength(2);
+});`,
+    bugLines: [2, 5],
+    answer: `
+it("responds with 200", () => {
+  return request(app).get("/users").expect(200);
+});
+it("returns two users", async () => {
+  const response = await request(app).get("/users");
+  expect(response.body).toHaveLength(2);
+});`,
+    why: `<ul><li><strong>Line 2:</strong> the request is neither returned nor awaited, so the test function ends at once and Jest passes it. Nothing ever checks the status (Supertest only sends the request when it is awaited, returned or ended). <code>return</code> it, or make the test <code>async</code> and <code>await</code>.</li><li><strong>Line 5:</strong> without <code>await</code>, <code>response</code> is the pending request object, so <code>response.body</code> is <code>undefined</code>.</li></ul>` },
+
+  { id: 'write-jest-mock', m: 'lab8', kind: 'write', lang: 'JavaScript (Jest)', title: 'Mock getUsers',
+    prompt: 'The route <code>GET /users</code> in <code>server.js</code> does <code>await getUsers()</code> (from <code>./getUsers</code>, which hits MongoDB) and answers 200 with the list, or 500 with <code>{ message: "Failed to retrieve users" }</code>. Write tests for <strong>both</strong> cases without a database.',
+    answer: `
+const request = require("supertest");
+const app = require("./server");
+const getUsers = require("./getUsers");
+
+jest.mock("./getUsers");                       // replace the real module
+
+describe("GET /users", () => {
+  it("returns the users", async () => {
+    getUsers.mockResolvedValue([{ id: 1, name: "Menna" }]);   // Arrange
+    const response = await request(app).get("/users");        // Act
+    expect(response.status).toBe(200);                        // Assert
+    expect(response.body).toEqual([{ id: 1, name: "Menna" }]);
+  });
+
+  it("returns 500 when the database fails", async () => {
+    getUsers.mockRejectedValue(new Error("Database error"));
+    const response = await request(app).get("/users");
+    expect(response.status).toBe(500);
+    expect(response.body).toEqual({ message: "Failed to retrieve users" });
+  });
+});`,
+    why: '<code>jest.mock("./getUsers")</code> swaps the module for a mock, so the route receives fake data you control: isolated, fast and able to force an error. Supertest calls the exported <code>app</code> without <code>app.listen()</code>.',
+    checklist: ['<code>jest.mock</code> with the same path the route requires', '<code>mockResolvedValue</code> for success, <code>mockRejectedValue</code> for failure', '<code>async</code> tests that <code>await</code> the request', 'Status and body asserted (<code>toEqual</code> for objects)', 'Arrange, Act, Assert'] },
+
+  // ----------------------------------------------------------------- Playwright (Lab 9)
+  { id: 'fix-playwright-cart', m: 'lab9', kind: 'fix', lang: 'JavaScript (Playwright)', title: 'A flaky add-to-cart test',
+    prompt: 'TC-02: add Combination Pliers to the cart. This spec is flaky and brittle. Click the four bad lines.',
+    code: `
+test('add pliers to the cart', async ({ page }) => {
+  await page.goto('https://practicesoftwaretesting.com/');
+  await page.getByPlaceholder('Search').fill('Combination Pliers');
+  page.getByRole('button', { name: 'Search' }).click();
+  await page.locator('div:nth-child(2) > div > a:nth-child(1) h5').click();
+  await page.waitForTimeout(3000);
+  await page.locator('[data-test="add-to-cart"]').click();
+  await page.locator('[data-test="nav-cart"]').click();
+  expect(page.locator('[data-test="product-title"]')).toContainText('Combination Pliers');
+});`,
+    bugLines: [4, 5, 6, 9],
+    answer: `
+test('add pliers to the cart', async ({ page }) => {
+  await page.goto('https://practicesoftwaretesting.com/');
+  await page.getByPlaceholder('Search').fill('Combination Pliers');
+  await page.getByRole('button', { name: 'Search' }).click();
+  await page.locator('[data-test="product-name"]')
+    .filter({ hasText: 'Combination Pliers' }).first().click();
+  await page.locator('[data-test="add-to-cart"]').click();
+  await page.locator('[data-test="nav-cart"]').click();
+  await expect(page.locator('[data-test="product-title"]'))
+    .toContainText('Combination Pliers');
+});`,
+    why: `<ul><li><strong>Line 4:</strong> missing <code>await</code> on an action.</li><li><strong>Line 5:</strong> a CSS path tied to page layout breaks with any UI change. Use a user-facing or test-id locator.</li><li><strong>Line 6:</strong> a fixed wait is slow and still unreliable. Playwright <strong>auto-waits</strong> before actions.</li><li><strong>Line 9:</strong> the assertion is asynchronous: without <code>await</code> the test can end before it is checked.</li></ul>` },
+
+  // ----------------------------------------------------------------- k6 (Lab 10)
+  { id: 'fix-k6-options', m: 'lab10', kind: 'fix', lang: 'JavaScript (k6)', title: 'Load test stages and thresholds',
+    prompt: 'Requirement: ramp up to 10 users in 30s, hold for 1 minute, ramp <strong>down to zero</strong> in 30s. The test must pass only if 95% of requests finish in under 500 ms and fewer than 1% fail. Click the two wrong lines.',
+    code: `
+import http from 'k6/http';
+import { check, sleep } from 'k6';
+
+export const options = {
+  stages: [
+    { duration: '30s', target: 10 },
+    { duration: '1m', target: 10 },
+    { duration: '30s', target: 10 },
+  ],
+  thresholds: {
+    http_req_duration: ['p(95)>500'],
+    http_req_failed: ['rate<0.01'],
+  },
+};
+
+export default function () {
+  const res = http.get('http://localhost:3000/users');
+  check(res, { 'status is 200': (r) => r.status === 200 });
+  sleep(1);
+}`,
+    bugLines: [8, 11],
+    answer: `
+import http from 'k6/http';
+import { check, sleep } from 'k6';
+
+export const options = {
+  stages: [
+    { duration: '30s', target: 10 },   // ramp-up
+    { duration: '1m', target: 10 },    // steady load
+    { duration: '30s', target: 0 },    // ramp-down
+  ],
+  thresholds: {
+    http_req_duration: ['p(95)<500'],
+    http_req_failed: ['rate<0.01'],
+  },
+};
+
+export default function () {
+  const res = http.get('http://localhost:3000/users');
+  check(res, { 'status is 200': (r) => r.status === 200 });
+  sleep(1);
+}`,
+    why: `<ul><li><strong>Line 8:</strong> <code>target</code> is the number of virtual users to reach by the end of the stage. Ramp-down needs <code>target: 0</code>.</li><li><strong>Line 11:</strong> a threshold states what must be <em>true to pass</em>. <code>p(95)&gt;500</code> passes only when the system is slow. It must be <code>p(95)&lt;500</code>.</li></ul>` },
 ];

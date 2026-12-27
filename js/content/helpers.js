@@ -10,5 +10,5 @@ const escCode = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g
 export const code = (src, lang = '') => `${lang ? `<div class="tiny muted" style="margin:12px 0 -6px;font-family:var(--mono)">${lang}</div>` : ''}<pre class="code">${escCode(src.replace(/^\n/, '').replace(/\s+$/, ''))}</pre>`;
 // Table: head = ['A','B'], rows = [['a','b'], ...] (cells may contain HTML)
 export const table = (head, rows) => `<div class="tbl-wrap"><table class="tbl"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
-// "Not in the midterm" note (used only where the doctor's email excludes content)
-export const OUT = (t) => `<div class="callout"><i class="ph ph-prohibit"></i><div><strong>Not in the midterm.</strong> ${t}</div></div>`;
+// "Not in the exam" note (used only where the doctor's email excludes content)
+export const OUT = (t) => `<div class="callout"><i class="ph ph-prohibit"></i><div><strong>Not in the exam.</strong> ${t}</div></div>`;

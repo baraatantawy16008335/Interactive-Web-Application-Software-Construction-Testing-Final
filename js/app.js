@@ -76,32 +76,32 @@ function crumbs(parts) {
 
 // ---------------------------------------------------------------- home
 function courseMap() {
-  const W = 540, nw = 92, gap = (W - LECTURES.length * nw) / (LECTURES.length - 1), lab = Object.fromEntries(LABS.map((m, i) => [m.id, [i]]));
-  const short = Object.fromEntries(MODULES.map(m => [m.id, m.mapLabel || m.title]));
+  // Two columns: lectures on the left, labs on the right, a curve from each lab to its lecture (m.lec).
+  const W = 540, nw = 232, rowH = 40, nh = 32, rows = Math.max(LECTURES.length, LABS.length);
+  const H = rows * rowH, top = 26, lx = 0, bx = W - nw;
+  const ystep = (n, i) => top + (n === rows ? i * rowH : i * ((rows - 1) * rowH) / Math.max(1, n - 1));
   const pos = {};
-  LECTURES.forEach((m, i) => pos[m.id] = [i * (nw + gap), 30]);
-  const lgap = (W - LABS.length * nw) / (LABS.length - 1);
-  LABS.forEach((m, i) => pos[m.id] = [i * (nw + lgap), 196]);
+  LECTURES.forEach((m, i) => pos[m.id] = [lx, ystep(LECTURES.length, i)]);
+  LABS.forEach((m, i) => pos[m.id] = [bx, ystep(LABS.length, i)]);
   const node = m => {
     const [x, y] = pos[m.id], p = moduleProgress(m);
-    const words = short[m.id].split(' ');
-    const l1 = words.slice(0, Math.ceil(words.length / 2)).join(' '), l2 = words.slice(Math.ceil(words.length / 2)).join(' ');
+    const label = (m.mapLabel || m.title);
     return `<g class="map-node ${p === 1 ? 'done' : ''}" style="--n:${MODULES.indexOf(m)}" data-href="#/m/${m.id}" tabindex="0" role="link" aria-label="${m.num}: ${m.title}">
-      <rect x="${x}" y="${y}" width="${nw}" height="66" rx="10"/>
-      <text class="n" x="${x + 9}" y="${y + 17}">${m.num}</text>
-      <text x="${x + 9}" y="${y + 35}">${l1}</text><text x="${x + 9}" y="${y + 49}">${l2}</text>
-      <rect x="${x + 9}" y="${y + 56}" width="${nw - 18}" height="3" rx="1.5" fill="var(--line)" stroke="none"/>
-      <rect x="${x + 9}" y="${y + 56}" width="${(nw - 18) * p}" height="3" rx="1.5" fill="var(--accent-viz)" stroke="none"/></g>`;
+      <rect x="${x}" y="${y}" width="${nw}" height="${nh}" rx="8"/>
+      <text class="n" x="${x + 10}" y="${y + 20}">${m.num}</text>
+      <text x="${x + 58}" y="${y + 20}">${label}</text>
+      <rect x="${x + 10}" y="${y + nh - 5}" width="${nw - 20}" height="2" rx="1" fill="var(--line)" stroke="none"/>
+      <rect x="${x + 10}" y="${y + nh - 5}" width="${(nw - 20) * p}" height="2" rx="1" fill="var(--accent-viz)" stroke="none"/></g>`;
   };
-  const lecPath = LECTURES.map((m, i) => `${i ? 'L' : 'M'}${pos[m.id][0] + nw / 2} ${pos[m.id][1] + 33}`).join(' ');
-  const links = Object.entries(lab).flatMap(([lid, ls]) => [...new Set(ls)].map(li => {
-    const [lx, ly] = pos[LECTURES[li].id], [bx, by] = pos[lid];
-    return `<path class="map-flow" d="M${lx + nw / 2} ${ly + 66} C ${lx + nw / 2} ${ly + 120}, ${bx + nw / 2} ${by - 54}, ${bx + nw / 2} ${by}" stroke-dasharray="3 4" opacity=".8"/>`;
-  })).join('');
-  return `<svg viewBox="-6 0 ${W + 12} 280" role="img" aria-label="Course map: five lectures and five labs">
-    <text x="0" y="16" style="font:600 11px var(--font);fill:var(--muted)">Lectures</text>
-    <text x="0" y="186" style="font:600 11px var(--font);fill:var(--muted)">Labs</text>
-    <path class="map-flow" d="${lecPath}"/><path class="map-pulse" d="${lecPath}"/>
+  const lecPath = LECTURES.map((m, i) => `${i ? 'L' : 'M'}${pos[m.id][0] + 6} ${pos[m.id][1] + nh / 2}`).join(' ');
+  const links = LABS.filter(m => pos[m.lec]).map(m => {
+    const [ax, ay] = pos[m.lec], [cx, cy] = pos[m.id];
+    const y1 = ay + nh / 2, y2 = cy + nh / 2, x1 = ax + nw, x2 = cx;
+    return `<path class="map-flow" d="M${x1} ${y1} C ${x1 + 40} ${y1}, ${x2 - 40} ${y2}, ${x2} ${y2}" stroke-dasharray="3 4" opacity=".8"/>`;
+  }).join('');
+  return `<svg viewBox="-6 0 ${W + 12} ${H + top}" role="img" aria-label="Course map: ${LECTURES.length} lectures and ${LABS.length} labs, each lab linked to its lecture">
+    <text x="${lx}" y="16" style="font:600 11px var(--font);fill:var(--muted)">Lectures</text>
+    <text x="${bx}" y="16" style="font:600 11px var(--font);fill:var(--muted)">Labs</text>
     ${links}
     ${MODULES.map(node).join('')}
   </svg>`;
@@ -126,8 +126,8 @@ function renderHome() {
   view.innerHTML = `
     <section class="hero">
       <div>
-        <h1>Software Construction &amp; Testing, <em>ready for the midterm.</em></h1>
-        <p class="lede">Five lectures and five labs as notes you can play with: ${SIM_COUNT} simulators, ${QUESTIONS.length} exam questions, ${CODE_COUNT} find-the-bug and coding exercises, and ${GLOSSARY.length} flashcards. Scoped to the doctor's email: all topics, but only <strong>Singleton</strong> and <strong>Factory</strong> from the design patterns lecture.</p>
+        <h1>Software Construction &amp; Testing, <em>ready for the final.</em></h1>
+        <p class="lede">The comprehensive final, all ${LECTURES.length} lectures and all ${LABS.length} labs, as notes you can play with: ${SIM_COUNT} simulators, ${QUESTIONS.length} exam questions, ${CODE_COUNT} find-the-bug and coding exercises, and ${GLOSSARY.length} flashcards. About <strong>80%</strong> of the exam is lectures and <strong>20%</strong> labs.</p>
         <div class="hero-cta">
           ${lastMod ? `<a class="btn primary" href="${last}"><i class="ph ph-play"></i>Continue ${lastMod.num}</a>` : `<a class="btn primary" href="#/m/l1"><i class="ph ph-play"></i>Start with Lecture 1</a>`}
           <a class="btn" href="#/quiz"><i class="ph ph-exam"></i>Practice questions</a>
@@ -144,9 +144,9 @@ function renderHome() {
     </div>
     ${weak.length ? `<div class="section-head"><div><h2>Your weak spots</h2><p>Modules where your last answers were under 75% correct. Revisit the notes, then retry.</p></div></div>
       <div class="weak-list">${weak.map(w => `<a class="chip accent" href="#/m/${w.m.id}">${w.m.num} · ${Math.round(w.acc * 100)}%</a>`).join('')}<a class="chip" href="#/quiz?weak=1">Drill weak questions</a></div>` : ''}
-    <div class="section-head"><div><h2>Lectures</h2><p>Theory (80% of the exam): construction and testing, paradigms, functional programming, and the Singleton and Factory patterns.</p></div></div>
+    <div class="section-head"><div><h2>Lectures</h2><p>Theory (80% of the exam): construction and testing, paradigms, functional programming, design patterns, abstractions and layers, design by contract, TDD and E2E testing, and deployment.</p></div></div>
     <div class="module-grid">${LECTURES.map(card).join('')}</div>
-    <div class="section-head"><div><h2>Labs</h2><p>Practice (20% of the exam): methodologies, code quality, FP in JavaScript, specifications, and C# design patterns.</p></div></div>
+    <div class="section-head"><div><h2>Labs</h2><p>Practice (20% of the exam): methodologies, manual test cases, code quality, FP in JavaScript, C# design patterns, Jest, Playwright and k6.</p></div></div>
     <div class="module-grid">${LABS.map(card).join('')}</div>
     <div class="section-head"><div><h2>A study loop that works</h2></div></div>
     <div class="plan">

@@ -1,4 +1,4 @@
-// Unit 5 widgets: Design Patterns (Singleton and Factory).
+// Unit 5 widgets: Design Patterns.
 import { bench, $, $$, on, seg, setSeg, esc } from '../viz.js';
 import { sorter } from './sorter.js';
 
@@ -316,6 +316,228 @@ export function u5Solid(el) {
       { t: 'Adding Airplane means adding an <code>else if</code> inside <code>TransportFactory</code>.', a: 'OCP', why: 'Existing code has to be modified, so it violates OCP. Factory Method fixes it.' },
       { t: 'The client holds an <code>ITransport</code> and never mentions <code>Truck</code>.', a: 'DIP', why: 'It depends on the abstraction, not the concrete class.' },
       { t: 'A <code>Square</code> subclass of <code>Rectangle</code> breaks code that sets width and height separately.', a: 'LSP', why: 'The subclass does not honour the parent contract (extra example).' },
+    ],
+  });
+}
+
+// ---------------------------------------------------------------- shared bits for the pattern simulators
+const panel = (html) => `<div class="small" style="margin-top:10px;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--surface-2);min-height:40px;overflow-wrap:anywhere">${html}</div>`;
+const consoleBox = (lines, empty = 'Console output appears here.') =>
+  `<div class="tiny muted" style="margin:10px 0 4px">Console</div><pre class="code" style="margin:0;min-height:44px;white-space:pre-wrap">${lines.length ? lines.map(esc).join('\n') : `<span style="opacity:.6">${empty}</span>`}</pre>`;
+const btn = (attr, label, pressed, extra = '') =>
+  `<button type="button" class="btn sm" ${attr} ${pressed === undefined ? '' : `aria-pressed="${pressed}"`} style="${pressed ? 'border-color:var(--accent);color:var(--accent)' : ''}" ${extra}>${label}</button>`;
+const row = (html) => `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">${html}</div>`;
+const node = (title, sub, tone = 'line') =>
+  `<div style="border:1.5px solid var(--${tone});border-radius:8px;padding:6px 10px;background:var(--sunken);text-align:center"><div style="font-family:var(--mono);font-size:12px;color:var(--ink)">${title}</div>${sub ? `<div class="tiny muted">${sub}</div>` : ''}</div>`;
+
+// ---------------------------------------------------------------- u5Observer
+export function u5Observer(el) {
+  const names = ['Ali', 'Sara', 'Omar'];
+  let list = [], log = [], got = [], n = 0, last = 'Subscribe someone, then upload a video.';
+  const titles = ['Observer Pattern Explained', 'Design Patterns in C#'];
+  const render = () => {
+    el.innerHTML = `${bench('bell-ringing', 'YouTube channel: who gets notified?', 'Lab example; Omar is an extra observer')}
+    <div class="bench-body">
+      ${names.map(nm => {
+        const on_ = list.includes(nm);
+        return `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 0;border-bottom:1px solid var(--line)">
+          <strong style="min-width:44px">${nm}</strong>
+          ${btn(`data-sub="${nm}"`, on_ ? 'Unsubscribe' : 'Subscribe', on_)}
+          ${on_ ? badge('subscribed', 'good') : badge('not subscribed', 'muted')}
+          ${got.includes(nm) ? chip('Update() called', 'var(--accent)', 'var(--accent-soft)') : ''}
+        </div>`;
+      }).join('')}
+      <div style="margin:10px 0">${chip('_subscribers = [' + list.join(', ') + ']')}</div>
+      ${row(btn('data-up="1"', '<i class="ph ph-upload-simple"></i>channel.UploadVideo(...)') + btn('data-clear="1"', '<i class="ph ph-arrow-counter-clockwise"></i>Reset'))}
+      ${panel(last)}
+      ${consoleBox(log.slice(-10))}
+    </div>`;
+  };
+  on(el, '[data-sub]', 'click', (e, b) => {
+    const nm = b.dataset.sub;
+    got = [];
+    if (list.includes(nm)) { list = list.filter(x => x !== nm); last = `<code>channel.Unsubscribe(${nm.toLowerCase()})</code>: removed from the list. The channel code did not change.`; }
+    else { list.push(nm); last = `<code>channel.Subscribe(${nm.toLowerCase()})</code>: added to the list.`; }
+    render();
+  });
+  on(el, '[data-up]', 'click', () => {
+    const t = titles[n] || 'Video ' + (n + 1); n++;
+    log.push('Channel uploaded: ' + t);
+    list.forEach(nm => log.push(`${nm} notified: New video - ${t}`));
+    got = [...list];
+    last = list.length ? `<code>Notify</code> looped over ${list.length} observer(s), in subscription order, calling <code>Update("${t}")</code>.` : 'The list is empty, so the loop runs zero times. The upload still happens.';
+    render();
+  });
+  on(el, '[data-clear]', 'click', () => { list = []; log = []; got = []; n = 0; last = 'Subscribe someone, then upload a video.'; render(); });
+  render();
+}
+
+// ---------------------------------------------------------------- u5Strategy
+const STRATS = {
+  slides: {
+    label: 'Slide code', type: 'IStrategy', ctx: 'context.ExecuteStrategy();', set: k => `context.SetStrategy(new ${k}());`,
+    opts: { ConcreteStrategyA: 'ConcreteStrategyA.Execute', ConcreteStrategyB: 'ConcreteStrategyB.Execute' },
+  },
+  pay: {
+    label: 'Payment (extra)', type: 'IPayment', ctx: 'checkout.Confirm(250);', set: k => `checkout.SetPayment(new ${k}());`,
+    opts: { Card: 'Paid 250 by card', PayPal: 'Paid 250 with PayPal', Cash: 'Paid 250 in cash' },
+  },
+  sort: {
+    label: 'Sorting (extra)', type: 'ISort', ctx: 'sorter.Run([5, 2, 4, 1]);', set: k => `sorter.SetStrategy(new ${k}());`,
+    opts: { BubbleSort: 'BubbleSort: swap neighbours until sorted -> 1 2 4 5', MergeSort: 'MergeSort: split, sort halves, merge -> 1 2 4 5' },
+  },
+};
+export function u5Strategy(el) {
+  let ex = 'slides', cur = 'ConcreteStrategyA', log = [];
+  const render = () => {
+    const S = STRATS[ex];
+    el.innerHTML = `${bench('shuffle', 'Swap the algorithm, keep the context', 'Pick a strategy at run time')}
+    <div class="bench-body">
+      <div class="controls" style="margin-bottom:10px">${seg(Object.entries(STRATS).map(([k, v]) => [k, v.label]), ex)}</div>
+      ${row(Object.keys(S.opts).map(k => btn(`data-s="${k}"`, k, k === cur)).join(''))}
+      <div class="tiny muted" style="margin-bottom:4px">Setting the strategy (changes)</div>
+      <pre class="code" style="margin:0 0 8px;white-space:pre-wrap">${esc(S.set(cur))}</pre>
+      <div class="tiny muted" style="margin-bottom:4px">Calling the context (never changes)</div>
+      <pre class="code" style="margin:0 0 10px;white-space:pre-wrap">${esc(S.ctx)}</pre>
+      ${row(node('Context', 'holds ' + S.type) + '<span class="muted">→</span>' + node(cur, 'implements ' + S.type, 'accent'))}
+      ${row(btn('data-run="1"', '<i class="ph ph-play"></i>Run') + btn('data-clear="1"', 'Clear'))}
+      ${consoleBox(log.slice(-8))}
+      <div class="small muted" style="margin-top:8px">No <code>if/else</code> in the context. A new algorithm is a new class.</div>
+    </div>`;
+  };
+  on(el, '.seg button', 'click', (e, b) => { ex = b.dataset.v; cur = Object.keys(STRATS[ex].opts)[0]; log = []; render(); });
+  on(el, '[data-s]', 'click', (e, b) => { cur = b.dataset.s; render(); });
+  on(el, '[data-run]', 'click', () => { log.push(STRATS[ex].opts[cur]); render(); });
+  on(el, '[data-clear]', 'click', () => { log = []; render(); });
+  render();
+}
+
+// ---------------------------------------------------------------- u5Decorator
+const DECOS = {
+  slides: {
+    label: 'Slide code', base: { n: 'ConcreteComponent', out: 'ConcreteComponent.Operation' },
+    wraps: [{ n: 'ConcreteDecorator', out: 'ConcreteDecorator.Operation' }],
+  },
+  coffee: {
+    label: 'Coffee (extra)', base: { n: 'Espresso', cost: 30, desc: 'Espresso' },
+    wraps: [{ n: 'Milk', cost: 10, desc: 'Milk' }, { n: 'Caramel', cost: 15, desc: 'Caramel' }, { n: 'Whip', cost: 8, desc: 'Whip' }],
+  },
+};
+export function u5Decorator(el) {
+  let ex = 'slides', stack = [], ran = false;
+  const render = () => {
+    const D = DECOS[ex];
+    const layers = stack.map(i => D.wraps[i]);
+    const expr = layers.reduce((acc, w) => `new ${w.n}(${acc})`, `new ${D.base.n}()`);
+    let shape = node(D.base.n, ex === 'coffee' ? 'cost ' + D.base.cost : 'base object', 'good');
+    layers.forEach(w => { shape = `<div style="border:1.5px dashed var(--accent);border-radius:10px;padding:6px"><div style="font-family:var(--mono);font-size:12px;color:var(--accent);margin-bottom:4px">${w.n}${ex === 'coffee' ? ' +' + w.cost : ''}</div>${shape}</div>`; });
+    const out = ex === 'slides'
+      ? [D.base.out, ...layers.map(w => w.out)]
+      : ['Description: ' + [D.base.desc, ...layers.map(w => w.desc)].join(' + '), 'Cost: ' + layers.reduce((a, w) => a + w.cost, D.base.cost)];
+    el.innerHTML = `${bench('stack', 'Wrap an object in decorators', 'Each click adds one layer')}
+    <div class="bench-body">
+      <div class="controls" style="margin-bottom:10px">${seg(Object.entries(DECOS).map(([k, v]) => [k, v.label]), ex)}</div>
+      ${row(D.wraps.map((w, i) => btn(`data-w="${i}"`, '<i class="ph ph-plus"></i>' + w.n, undefined, stack.length >= 4 ? 'disabled' : '')).join('') + btn('data-pop="1"', 'Remove outer', undefined, stack.length ? '' : 'disabled') + btn('data-clear="1"', 'Reset'))}
+      <pre class="code" style="margin:0 0 10px;white-space:pre-wrap;overflow-wrap:anywhere">${esc((ex === 'slides' ? 'IComponent c = ' : 'ICoffee c = ') + expr + ';')}</pre>
+      <div style="max-width:360px">${shape}</div>
+      ${row('<span style="height:10px"></span>')}
+      ${row(btn('data-run="1"', '<i class="ph ph-play"></i>' + (ex === 'slides' ? 'c.Operation()' : 'c.Describe() and c.Cost()')))}
+      ${consoleBox(ran ? out : [])}
+      <div class="small muted" style="margin-top:8px">${layers.length ? 'The call enters at the outer layer, goes down to the base object, and each layer adds its part on the way back.' : 'No wrappers yet: only the base behaviour. The base class is never edited.'} ${stack.length >= 4 ? 'Limit of 4 layers in this demo.' : ''}</div>
+    </div>`;
+  };
+  on(el, '.seg button', 'click', (e, b) => { ex = b.dataset.v; stack = []; ran = false; render(); });
+  on(el, '[data-w]', 'click', (e, b) => { if (stack.length < 4) stack.push(+b.dataset.w); render(); });
+  on(el, '[data-pop]', 'click', () => { stack.pop(); render(); });
+  on(el, '[data-clear]', 'click', () => { stack = []; ran = false; render(); });
+  on(el, '[data-run]', 'click', () => { ran = true; render(); });
+  render();
+}
+
+// ---------------------------------------------------------------- u5Adapter
+export function u5Adapter(el) {
+  let mode = 'on', step = 0;
+  const FLOW = {
+    on: [
+      ['Client', 'The app has XML and calls <code>target.AnalyzeData(xmlData)</code> on the <code>ITarget</code> interface.'],
+      ['ITarget', 'The call arrives at the object behind the interface: <code>XmlToJsonAdapter</code>.'],
+      ['XmlToJsonAdapter', '<code>ConvertXmlToJson</code> turns <code>&lt;data&gt;XML data&lt;/data&gt;</code> into <code>{ "data": "Converted from XML" }</code> (simplified on the slide).'],
+      ['AnalyticsService', 'The adapter calls <code>AnalyzeDataJson(jsonData)</code>. The library does the real work, unchanged.'],
+    ],
+    off: [
+      ['Client', 'The app has XML and wants <code>AnalyzeData(xmlData)</code>.'],
+      ['AnalyticsService', '<strong style="color:var(--bad)">Fails:</strong> the library has no <code>AnalyzeData</code> method (compile error). Forcing XML into <code>AnalyzeDataJson</code> compiles, since both are strings, but the library receives the wrong format.'],
+    ],
+  };
+  const render = () => {
+    const f = FLOW[mode], last = step === f.length - 1;
+    const sub = { Client: 'speaks XML', ITarget: 'AnalyzeData(xml)', XmlToJsonAdapter: 'translates', AnalyticsService: 'AnalyzeDataJson(json)' };
+    const role = { Client: 'Client', ITarget: 'Target', XmlToJsonAdapter: 'Adapter', AnalyticsService: 'Adaptee' };
+    el.innerHTML = `${bench('plugs-connected', 'XML client, JSON library', 'Toggle the adapter')}
+    <div class="bench-body">
+      <div class="controls" style="margin-bottom:10px">${seg([['on', 'With adapter'], ['off', 'Without adapter']], mode)}</div>
+      <div style="display:flex;flex-direction:column;gap:4px;max-width:320px">
+        ${f.map(([nm], i) => `${i ? '<div class="muted" style="text-align:center;line-height:1">↓</div>' : ''}${node(nm, role[nm] + ': ' + sub[nm], i === step ? (mode === 'off' && i ? 'bad' : 'accent') : 'line')}`).join('')}
+      </div>
+      ${panel(`<strong>Step ${step + 1}/${f.length}.</strong> ${f[step][1]}`)}
+      ${mode === 'on' && last ? consoleBox(['Using adapter to process XML data.', 'Processing JSON Data: { "data": "Converted from XML" }']) : ''}
+      ${row('<span style="height:8px"></span>')}
+      ${row(btn('data-n="-1"', 'Back', undefined, step ? '' : 'disabled') + btn('data-n="1"', 'Next step', undefined, last ? 'disabled' : '') + btn('data-n="0"', 'Replay'))}
+    </div>`;
+  };
+  on(el, '.seg button', 'click', (e, b) => { mode = b.dataset.v; step = 0; render(); });
+  on(el, '[data-n]', 'click', (e, b) => { const d = +b.dataset.n; step = d === 0 ? 0 : Math.max(0, Math.min(FLOW[mode].length - 1, step + d)); render(); });
+  render();
+}
+
+// ---------------------------------------------------------------- u5AbstractFactory
+export function u5AbstractFactory(el) {
+  let mode = 'af', fam = 'Modern', made = [];
+  const render = () => {
+    const af = mode === 'af';
+    el.innerHTML = `${bench('armchair', 'Furniture shop: one family at a time', 'Lab example; compare with Factory Method')}
+    <div class="bench-body">
+      <div class="controls" style="margin-bottom:10px">${seg([['af', 'Abstract Factory'], ['fm', 'Factory Method']], mode)}</div>
+      <div class="tiny muted" style="margin-bottom:4px">${af ? 'Which concrete factory does Main give the client?' : 'Which concrete creator? (extra example: a ChairStore that makes only chairs)'}</div>
+      ${row(['Modern', 'Victorian', 'ArtDeco'].map(f => btn(`data-f="${f}"`, f + (af ? 'FurnitureFactory' : 'ChairStore'), f === fam)).join(''))}
+      <pre class="code" style="margin:0 0 10px;white-space:pre-wrap;overflow-wrap:anywhere">${esc(af ? `client.SetFactory(new ${fam}FurnitureFactory());\nclient.CreateFurniture();` : `ChairStore store = new ${fam}ChairStore();\nIChair chair = store.CreateChair();`)}</pre>
+      ${row(btn('data-go="1"', '<i class="ph ph-hammer"></i>Create'))}
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px">
+        ${made.map(m => node(m[0], m[1], 'good')).join('')}
+      </div>
+      ${fam === 'ArtDeco' ? panel('ArtDeco is a variant named in the lab problem but not coded on the slides. To support it you add ArtDecoChair, ArtDecoSofa and ArtDecoFurnitureFactory. The client is unchanged.') : ''}
+      ${panel(made.length ? (af ? `One factory created <strong>${made.length} products of the same ${fam} family</strong>. A Victorian sofa can never slip in next to a Modern chair.` : 'Factory Method creates <strong>one product</strong>; a subclass decides which class.') : 'Press Create.')}
+      ${made.length && af && fam !== 'ArtDeco' ? consoleBox([`Sitting on a ${fam === 'Modern' ? 'modern' : fam} chair.`, `Lying on a ${fam === 'Modern' ? 'modern' : fam} sofa.`]) : ''}
+    </div>`;
+  };
+  on(el, '.seg button', 'click', (e, b) => { mode = b.dataset.v; made = []; render(); });
+  on(el, '[data-f]', 'click', (e, b) => { fam = b.dataset.f; made = []; render(); });
+  on(el, '[data-go]', 'click', () => {
+    made = mode === 'af' ? [[fam + 'Chair', 'IChair'], [fam + 'Sofa', 'ISofa']] : [[fam + 'Chair', 'IChair']];
+    render();
+  });
+  render();
+}
+
+// ---------------------------------------------------------------- u5Picker
+export function u5Picker(el) {
+  sorter(el, {
+    id: 'u5-picker', icon: 'compass', title: 'Pattern picker: all patterns', cols: 300,
+    hint: 'Twelve stories, one pattern each. Find the clue before you click.',
+    options: ['Singleton', 'Factory Method', 'Abstract Factory', 'Builder', 'Adapter', 'Decorator', 'Proxy', 'Facade', 'Observer', 'Strategy', 'Command', 'Iterator'],
+    items: [
+      { t: 'All parts of an app must use the same cache manager object.', a: 'Singleton', why: 'One instance with a global access point (lab example: cache managers).' },
+      { t: 'A YouTube channel tells every subscriber when a new video is uploaded.', a: 'Observer', why: 'One-to-many notification with subscribe and unsubscribe.' },
+      { t: 'A stock app downloads XML but the new analytics library only accepts JSON.', a: 'Adapter', why: 'Incompatible interfaces; translate without changing the library.' },
+      { t: 'A program converts a video. The client should call one Convert method instead of driving codec, reader and converter classes.', a: 'Facade', why: 'A simplified interface to a complex subsystem.' },
+      { t: 'A furniture simulator must create matching chairs and sofas in Modern or Victorian style.', a: 'Abstract Factory', why: 'Families of related objects without naming concrete classes.' },
+      { t: 'A logistics app: RoadLogistics creates a Truck, SeaLogistics creates a Ship, and more will come.', a: 'Factory Method', why: 'Subclasses decide which class to instantiate.' },
+      { t: 'A complex report is assembled part by part by a director, and the same steps produce a PDF or an HTML version.', a: 'Builder', why: 'Same construction process, different representations.' },
+      { t: 'Encryption and compression can be added around a file stream at run time, in any order.', a: 'Decorator', why: 'Responsibilities added dynamically by wrapping.' },
+      { t: 'Calls to a payroll object must first pass a permission check by a stand-in with the same interface.', a: 'Proxy', why: 'A surrogate that controls access.' },
+      { t: 'A game lets the player switch the enemy path-finding algorithm while it runs.', a: 'Strategy', why: 'Interchangeable algorithms.' },
+      { t: 'Each menu click is stored as an object in a queue and executed later by an invoker.', a: 'Command', why: 'A request encapsulated as an object.' },
+      { t: 'Client code walks a tree depth-first or breadth-first without knowing how the nodes are stored.', a: 'Iterator', why: 'Traversal is moved into a separate object (hidden slides in Lab 5).' },
     ],
   });
 }
