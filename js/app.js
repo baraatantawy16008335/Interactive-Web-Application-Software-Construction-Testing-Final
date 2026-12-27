@@ -142,6 +142,9 @@ function renderHome() {
       <div class="stat"><div class="k">Flashcards known</div><div class="v">${mastered}<small>/${GLOSSARY.length}</small></div></div>
       <div class="stat"><div class="k">Games completed</div><div class="v">${sims}</div></div>
     </div>
+    <div style="display:flex;justify-content:flex-end;margin-top:8px">
+      <button class="btn sm ghost" id="resetProgress" type="button"><i class="ph ph-arrow-counter-clockwise"></i>Reset progress</button>
+    </div>
     ${weak.length ? `<div class="section-head"><div><h2>Your weak spots</h2><p>Modules where your last answers were under 75% correct. Revisit the notes, then retry.</p></div></div>
       <div class="weak-list">${weak.map(w => `<a class="chip accent" href="#/m/${w.m.id}">${w.m.num} · ${Math.round(w.acc * 100)}%</a>`).join('')}<a class="chip" href="#/quiz?weak=1">Drill weak questions</a></div>` : ''}
     <div class="section-head"><div><h2>Lectures</h2><p>Theory (80% of the exam): construction and testing, paradigms, functional programming, design patterns, abstractions and layers, design by contract, TDD and E2E testing, and deployment.</p></div></div>
@@ -154,6 +157,21 @@ function renderHome() {
       <div><h3><i class="ph ph-exam"></i>Test</h3><p>Answer exam-style questions. Every answer explains why, and wrong ones feed your weak-spot list.</p></div>
       <div><h3><i class="ph ph-cards"></i>Recall</h3><p>Flashcards resurface the terms you miss until you know them. Finish with the one-page cheat sheet.</p></div>
     </div>`;
+  // Reset needs two clicks: the first arms it for 4 seconds, the second wipes all saved progress.
+  const rb = view.querySelector('#resetProgress');
+  rb.addEventListener('click', () => {
+    if (rb.dataset.armed) {
+      clearTimeout(rb.t); resetAll(); toast('Progress reset. Fresh start.'); route(); return;
+    }
+    rb.dataset.armed = '1';
+    rb.classList.remove('ghost');
+    rb.innerHTML = '<i class="ph ph-warning"></i>Click again to erase all progress';
+    rb.style.color = 'var(--bad)'; rb.style.borderColor = 'var(--bad)';
+    rb.t = setTimeout(() => {
+      delete rb.dataset.armed; rb.classList.add('ghost'); rb.style.color = ''; rb.style.borderColor = '';
+      rb.innerHTML = '<i class="ph ph-arrow-counter-clockwise"></i>Reset progress';
+    }, 4000);
+  });
   view.querySelectorAll('.map-node[data-href]').forEach(g => {
     g.addEventListener('click', () => location.hash = g.dataset.href);
     g.addEventListener('keydown', e => { if (e.key === 'Enter') location.hash = g.dataset.href; });
